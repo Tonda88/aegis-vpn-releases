@@ -188,7 +188,7 @@ class VpnEngine {
      * means the VLESS/REALITY tunnel actually carries data; a timeout or 5xx means
      * the endpoint is dead even though its TCP port is open.
      */
-    private fun awaitTunnel(proxyPort: Int, budgetMs: Long = 9000L): Boolean {
+    private fun awaitTunnel(proxyPort: Int, budgetMs: Long = 6000L): Boolean {
         val deadline = System.currentTimeMillis() + budgetMs
         while (System.currentTimeMillis() < deadline) {
             try {
@@ -277,7 +277,7 @@ class VpnEngine {
     )
 
     private companion object {
-        const val MAX_ATTEMPTS = 4
+        const val MAX_ATTEMPTS = 3
     }
 }
 

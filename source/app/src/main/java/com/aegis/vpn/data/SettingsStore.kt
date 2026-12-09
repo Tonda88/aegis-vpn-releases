@@ -109,6 +109,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_SELECTED, id).apply()
     }
 
+    /** Запоминаем сервер, который реально пропустил трафик: следующий автозапуск начнёт с него. */
+    fun rememberGoodServer(id: String) {
+        updateSettings { it.copy(lastGoodServerId = id) }
+    }
+
     fun renameServer(id: String, name: String) {
         val clean = name.trim().take(64).ifBlank { return }
         val updated = _servers.value.map { if (it.id == id) it.copy(name = clean) else it }

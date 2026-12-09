@@ -39,7 +39,9 @@ data class AppSettings(
     /** Keep VPN alive when the screen turns off (auto-mode only). */
     val keepVpnOnScreenOff: Boolean = true,
     /** On connect, probe every server and use the one with the lowest ping. */
-    val autoBestServer: Boolean = true
+    val autoBestServer: Boolean = true,
+    /** Last server that passed the real-traffic check; tried first on auto-connect. */
+    val lastGoodServerId: String? = null
 )
 
 enum class AppListMode {

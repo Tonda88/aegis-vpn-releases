@@ -1,9 +1,9 @@
 {
-    "versionCode": 19,
-    "versionName": "1.3.14",
-    "notes": "AegisVPN Android 1.3.14\n\n- После подключения приложение проверяет реальный трафик через туннель, а не только запуск sing-box\n- Мёртвые серверы (TCP открыт, но данные не идут) помечаются на 10 минут — автоматический переход на следующий, до 3 попыток\n- Пинг по TCP теперь только задаёт порядок перебора серверов\n- Кэш DNS/правил между запусками — быстрее открываются сайты",
-    "arm64Url": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.14/AegisVPN-1.3.14-arm64-v8a.apk",
-    "arm64Sha256": "c526cc7cf096a4fc2947c0b04c62ada85046cfa64b0f4659f0e6d9203aad00d0",
-    "armeabiV7aUrl": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.14/AegisVPN-1.3.14-armeabi-v7a.apk",
-    "armeabiV7aSha256": "21815d90eabd8162d1c40792833029904169b8180d7bcb4e360bf08d6416a558"
+    "versionCode": 20,
+    "versionName": "1.3.15",
+    "notes": "AegisVPN Android 1.3.15 — быстрое автоподключение\n\n- Первым подключается сервер, который уже пропускал трафик в прошлый раз — без пинга всех серверов\n- Таймаут проверки трафика уменьшен с 9 до 4 секунд: мёртвый сервер отбрасывается быстро\n- Список нерабочих серверов сохраняется между запусками\n- Пинг всех серверов — только при первом подключении или если прошлый сервер перестал отвечать",
+    "arm64Url": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.15/AegisVPN-1.3.15-arm64-v8a.apk",
+    "arm64Sha256": "42aaf168c22a2cfad4ca7551122863a14977f646566fb3ecb5180f4b3d6abfd5",
+    "armeabiV7aUrl": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.15/AegisVPN-1.3.15-armeabi-v7a.apk",
+    "armeabiV7aSha256": "efa9121ba66ea12236f02e7372e40c6d67feca1d99517bb9b74ba22389170450"
 }

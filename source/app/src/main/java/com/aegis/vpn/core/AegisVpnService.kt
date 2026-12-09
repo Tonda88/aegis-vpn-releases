@@ -84,6 +84,7 @@ class AegisVpnService :
 
     override fun onCreate() {
         super.onCreate()
+        HealthRegistry.init(this)
         networkMonitor = UpstreamNetworkMonitor()
         createNotificationChannel()
     }
@@ -115,37 +116,49 @@ class AegisVpnService :
         connectJob?.cancel()
         connectJob = serviceScope.launch {
             connectMutex.withLock {
-                val candidates = candidateServers(requestedId, server, servers)
+                var attempted = 0
                 var lastError: String? = null
-                for ((index, candidate) in candidates.withIndex()) {
+                var candidate: ServerProfile? = firstCandidate(requestedId, server, servers)
+                var fallback: List<ServerProfile> = emptyList()
+
+                while (candidate != null) {
                     if (stopping.get()) return@withLock
-                    if (index > 0) {
+                    val current = candidate
+                    if (attempted > 0) {
                         updateForegroundNotification(
                             "Переключение",
-                            "«${candidates[index - 1].name}» не пропускает трафик — пробуем «${candidate.name}»"
+                            "«${lastError ?: "сервер"}» — пробуем «${current.name}»"
                         )
                     }
+                    attempted++
                     // Показать в интерфейсе тот сервер, к которому реально подключаемся.
-                    if (candidate.id != AppGraph.store.selectedId.value) {
-                        AppGraph.store.selectServer(candidate.id)
+                    if (current.id != AppGraph.store.selectedId.value) {
+                        AppGraph.store.selectServer(current.id)
                     }
-                    VpnStateHolder.connecting(candidate)
+                    VpnStateHolder.connecting(current)
 
-                    val failure = connectInternal(candidate)
+                    val failure = connectInternal(current)
                     if (failure == null) {
-                        HealthRegistry.markGood(candidate.id)
+                        HealthRegistry.markGood(current.id)
+                        AppGraph.store.rememberGoodServer(current.id)
                         return@withLock
                     }
                     if (failure is CancelledException) return@withLock
 
-                    HealthRegistry.markBad(candidate.id)
+                    HealthRegistry.markBad(current.id)
                     lastError = friendlyError(failure)
+                    if (attempted >= MAX_CONNECT_ATTEMPTS) break
+
+                    // Ранжирование по пингу — только когда первый сервер не сработал.
+                    if (fallback.isEmpty()) fallback = fallbackCandidates(servers, current.id)
+                    candidate = fallback.firstOrNull()
+                    fallback = fallback.drop(1)
                 }
 
                 val message = lastError ?: "Не удалось подключиться"
                 closeNative()
                 trafficJob?.cancel()
-                VpnStateHolder.error(message, candidates.lastOrNull() ?: server)
+                VpnStateHolder.error(message, AppGraph.store.selectedServer() ?: server)
                 updateForegroundNotification("Ошибка подключения", message)
                 delay(300)
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -177,31 +190,45 @@ class AegisVpnService :
     }
 
     /**
-     * Серверы для перебора при подключении.
+     * Первый сервер для подключения.
      *
-     * Пинг по TCP — только порядок перебора: мёртвый REALITY-эндпоинт принимает
-     * TCP и выглядит самым быстрым, но не пропускает ни байта. Поэтому сначала
-     * идут серверы, ещё не помеченные как нерабочие, а работоспособность
-     * проверяется после фактического подключения (см. [awaitTunnel]).
+     * Тёплый старт (обычный случай) идёт сразу на сервер, который уже пропускал
+     * трафик в прошлый раз — без пинга и без задержек. Пинг по всем серверам
+     * остаётся только для первого запуска/сброса и служит лишь порядком перебора.
      */
-    private suspend fun candidateServers(
+    private suspend fun firstCandidate(
         requestedId: String?,
         fallback: ServerProfile,
         servers: List<ServerProfile>
-    ): List<ServerProfile> {
-        if (requestedId != null || servers.size < 2) return listOf(fallback)
+    ): ServerProfile {
+        if (requestedId != null) return servers.firstOrNull { it.id == requestedId } ?: fallback
+        if (servers.size < 2) return fallback
         val autoBest = runCatching {
             AppGraph.store.settings.value.autoBestServer
         }.getOrDefault(true)
-        if (!autoBest) return listOf(fallback)
+        if (!autoBest) return fallback
 
-        updateForegroundNotification("Выбор сервера", "Проверяем доступные серверы…")
+        val lastGoodId = AppGraph.store.settings.value.lastGoodServerId
+        if (!lastGoodId.isNullOrBlank()) {
+            servers.firstOrNull { it.id == lastGoodId && !HealthRegistry.isBad(it.id) }
+                ?.let { return it }
+        }
+
         val ranked = ServerSelector.rankByPing(servers)
-        if (ranked.isEmpty()) return listOf(fallback)
-        val healthy = ranked.filterNot { HealthRegistry.isBad(it.id) }
-        val order = (healthy + ranked.filter { HealthRegistry.isBad(it.id) })
-            .distinctBy { it.id }
-        return order.take(MAX_CONNECT_ATTEMPTS)
+        return ranked.firstOrNull { !HealthRegistry.isBad(it.id) }
+            ?: ranked.firstOrNull()
+            ?: fallback
+    }
+
+    /** Остальные серверы для перебора: сначала не помеченные мёртвыми, потом все прочие. */
+    private suspend fun fallbackCandidates(
+        servers: List<ServerProfile>,
+        excludeId: String
+    ): List<ServerProfile> {
+        val ranked = ServerSelector.rankByPing(servers)
+        val healthy = ranked.filter { it.id != excludeId && !HealthRegistry.isBad(it.id) }
+        val bad = ranked.filter { it.id != excludeId && HealthRegistry.isBad(it.id) }
+        return (healthy + bad).distinctBy { it.id }
     }
 
     /**
@@ -819,7 +846,7 @@ class AegisVpnService :
         const val CHANNEL_ID = "vpn_connection"
         const val NOTIFICATION_ID = 101
         const val HEALTH_PROXY_PORT = 2080
-        const val HEALTH_TIMEOUT_MS = 9000L
+        const val HEALTH_TIMEOUT_MS = 4000L
         const val MAX_CONNECT_ATTEMPTS = 3
     }
 }
@@ -829,19 +856,49 @@ private class CancelledException : Exception("cancelled")
 /**
  * Эндпоинты, не прошедшие сквозную проверку, не выбираются повторно 10 минут:
  * TCP-пинг у них отличный, поэтому иначе автовыбор снова и снова брал бы их.
+ * Список переживает перезапуск приложения — иначе каждый холодный старт снова
+ * тратил бы секунды на мёртвые серверы.
  */
 object HealthRegistry {
     private const val BAD_FOR_MS = 10 * 60 * 1000L
+    private const val PREFS = "aegis_health"
+    private const val KEY_BAD = "bad_until_v1"
     private val badUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var prefs: android.content.SharedPreferences? = null
+
+    fun init(context: android.content.Context) {
+        if (prefs != null) return
+        val store = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        prefs = store
+        val now = System.currentTimeMillis()
+        runCatching {
+            val raw = store.getString(KEY_BAD, null) ?: return@runCatching
+            val json = org.json.JSONObject(raw)
+            json.keys().forEach { key ->
+                val until = json.optLong(key, 0L)
+                if (until > now) badUntil[key] = until
+            }
+        }
+    }
 
     fun isBad(id: String): Boolean = (badUntil[id] ?: 0L) > System.currentTimeMillis()
 
     fun markBad(id: String) {
         badUntil[id] = System.currentTimeMillis() + BAD_FOR_MS
+        persist()
     }
 
     fun markGood(id: String) {
         badUntil.remove(id)
+        persist()
+    }
+
+    private fun persist() {
+        val store = prefs ?: return
+        val now = System.currentTimeMillis()
+        val json = org.json.JSONObject()
+        badUntil.forEach { (id, until) -> if (until > now) json.put(id, until) }
+        runCatching { store.edit().putString(KEY_BAD, json.toString()).apply() }
     }
 }
 
