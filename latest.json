@@ -1,9 +1,9 @@
 {
-    "versionCode": 18,
-    "versionName": "1.3.13",
-    "notes": "AegisVPN Android 1.3.13\n\n- Новая иконка приложения: тёмное стекло с мятным контуром щита и галочкой\n- Поддержка тематических иконок Android 13+ (monochrome)\n- Обновлён логотип в шапке приложения — в том же стиле\n- Обновлён экран запуска",
-    "arm64Url": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.13/AegisVPN-1.3.13-arm64-v8a.apk",
-    "arm64Sha256": "f60e3bb5ac96d2dc04d0605e5819dc20339cd9a348e312d3374f01da3dce13eb",
-    "armeabiV7aUrl": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.13/AegisVPN-1.3.13-armeabi-v7a.apk",
-    "armeabiV7aSha256": "be8bd2bbb6ae326f5e5fc8dea7cf15607ac5957e350bd29eef89bfc42adf4a2a"
+    "versionCode": 19,
+    "versionName": "1.3.14",
+    "notes": "AegisVPN Android 1.3.14\n\n- После подключения приложение проверяет реальный трафик через туннель, а не только запуск sing-box\n- Мёртвые серверы (TCP открыт, но данные не идут) помечаются на 10 минут — автоматический переход на следующий, до 3 попыток\n- Пинг по TCP теперь только задаёт порядок перебора серверов\n- Кэш DNS/правил между запусками — быстрее открываются сайты",
+    "arm64Url": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.14/AegisVPN-1.3.14-arm64-v8a.apk",
+    "arm64Sha256": "c526cc7cf096a4fc2947c0b04c62ada85046cfa64b0f4659f0e6d9203aad00d0",
+    "armeabiV7aUrl": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/v1.3.14/AegisVPN-1.3.14-armeabi-v7a.apk",
+    "armeabiV7aSha256": "21815d90eabd8162d1c40792833029904169b8180d7bcb4e360bf08d6416a558"
 }
