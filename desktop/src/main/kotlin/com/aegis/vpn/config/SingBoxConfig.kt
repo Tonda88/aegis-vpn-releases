@@ -1,4 +1,4 @@
-﻿package com.aegis.vpn.config
+package com.aegis.vpn.config
 
 import com.aegis.vpn.data.ParsedProfile
 import org.json.JSONArray
@@ -14,6 +14,18 @@ object SingBoxConfig {
             JSONObject()
                 .put("level", "warn")
                 .put("timestamp", true)
+        )
+
+        // Persist DNS / rule-set cache between runs: without it every new domain
+        // costs an extra round-trip over the tunnel (DoH to 1.1.1.1 via proxy).
+        root.put(
+            "experimental",
+            JSONObject().put(
+                "cache_file",
+                JSONObject()
+                    .put("enabled", true)
+                    .put("path", "cache.db")
+            )
         )
 
         root.put(

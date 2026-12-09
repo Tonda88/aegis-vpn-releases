@@ -16,6 +16,18 @@ object SingBoxConfig {
                 .put("timestamp", true)
         )
 
+        // Persist DNS / rule-set cache between runs: without it every new domain
+        // costs an extra round-trip over the tunnel (DoH to 1.1.1.1 via proxy).
+        root.put(
+            "experimental",
+            JSONObject().put(
+                "cache_file",
+                JSONObject()
+                    .put("enabled", true)
+                    .put("path", "cache.db")
+            )
+        )
+
         // Application DNS goes through the proxy. A separate direct bootstrap
         // resolver is used only to resolve the proxy server hostname.
         //
@@ -65,6 +77,14 @@ object SingBoxConfig {
                     .put("auto_route", true)
                     .put("strict_route", false)
                     .put("stack", "mixed")
+            ).put(
+                // Loopback endpoint used by AegisVpnService to verify that the
+                // selected server really carries traffic (TCP-open is not enough).
+                JSONObject()
+                    .put("type", "mixed")
+                    .put("tag", "health-in")
+                    .put("listen", "127.0.0.1")
+                    .put("listen_port", 2080)
             )
         )
 

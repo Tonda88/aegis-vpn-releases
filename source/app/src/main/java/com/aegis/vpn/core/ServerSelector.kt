@@ -42,9 +42,23 @@ object ServerSelector {
         servers: List<ServerProfile>,
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
         probe: suspend (ServerProfile) -> Int? = { measure(it.host, it.port, timeoutMs) }
-    ): ServerProfile? {
-        if (servers.isEmpty()) return null
-        if (servers.size == 1) return servers.first()
+    ): ServerProfile? = rankByPing(servers, timeoutMs, probe).firstOrNull()
+
+    /**
+     * Все серверы, отсортированные по TCP-пингу (не ответившие — в конце).
+     *
+     * ВАЖНО: TCP-connect не гарантирует, что туннель реально работает: мёртвый
+     * REALITY-эндпоинт принимает TCP и кажется самым быстрым. Поэтому результат
+     * используется только как порядок перебора, а работоспособность проверяется
+     * отдельно после подключения.
+     */
+    suspend fun rankByPing(
+        servers: List<ServerProfile>,
+        timeoutMs: Int = DEFAULT_TIMEOUT_MS,
+        probe: suspend (ServerProfile) -> Int? = { measure(it.host, it.port, timeoutMs) }
+    ): List<ServerProfile> {
+        if (servers.isEmpty()) return emptyList()
+        if (servers.size == 1) return servers
 
         val measured = coroutineScope {
             servers.map { server ->
@@ -53,8 +67,7 @@ object ServerSelector {
         }
 
         return measured
-            .filter { it.second != null }
-            .minByOrNull { it.second!! }
-            ?.first
+            .sortedWith(compareBy({ it.second == null }, { it.second ?: Int.MAX_VALUE }))
+            .map { it.first }
     }
 }

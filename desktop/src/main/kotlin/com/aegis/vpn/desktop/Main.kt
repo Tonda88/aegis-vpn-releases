@@ -94,7 +94,9 @@ fun main() = application {
             if (vpn.status == VpnStatus.CONNECTED || vpn.status == VpnStatus.CONNECTING) {
                 Item("Отключить", enabled = canToggle, onClick = { engine.disconnect() })
             } else {
-                Item("Подключить", enabled = canToggle, onClick = { store.selected()?.let { engine.connect(it) } })
+                Item("Подключить", enabled = canToggle, onClick = {
+                    store.selected()?.let { engine.connect(it, store.state.servers.toList()) }
+                })
             }
             Separator()
             Item("Выход", onClick = { requestExit() })
@@ -420,7 +422,7 @@ fun App(store: Store, engine: VpnEngine, onHideToTray: () -> Unit, onExit: () ->
             engine.disconnect()
             delay(350)
             engine.proxyDomains = autoDomains
-            engine.connect(profile)
+            engine.connect(profile, servers)
             msg = "Переключено на «${displayName(profile.name)}» — переподключаюсь"
         }
     }
@@ -462,7 +464,7 @@ fun App(store: Store, engine: VpnEngine, onHideToTray: () -> Unit, onExit: () ->
             // connect on start if a trigger app is running, or just bring VPN up so domain routing/protection is active
             if ((hasTrigger || autoDomains.isNotEmpty()) && (st == VpnStatus.DISCONNECTED || st == VpnStatus.ERROR)) {
                 engine.proxyDomains = store.state.autoDomains.toSet()
-                engine.connect(sel)
+                engine.connect(sel, store.state.servers.toList())
             }
         }
     }
@@ -482,7 +484,7 @@ fun App(store: Store, engine: VpnEngine, onHideToTray: () -> Unit, onExit: () ->
                     (st == VpnStatus.DISCONNECTED || st == VpnStatus.ERROR)
                 ) {
                     engine.proxyDomains = store.state.autoDomains.toSet()
-                    engine.connect(sel)
+                    engine.connect(sel, store.state.servers.toList())
                 }
             }
             triggerWasRunning = hasTrigger
@@ -518,7 +520,7 @@ fun App(store: Store, engine: VpnEngine, onHideToTray: () -> Unit, onExit: () ->
             VpnStatus.STOPPING -> Unit
             else -> selected?.let {
                 engine.proxyDomains = autoDomains
-                engine.connect(it)
+                engine.connect(it, store.state.servers.toList())
             }
         }
     }

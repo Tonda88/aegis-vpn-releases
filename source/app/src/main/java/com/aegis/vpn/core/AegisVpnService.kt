@@ -115,16 +115,41 @@ class AegisVpnService :
         connectJob?.cancel()
         connectJob = serviceScope.launch {
             connectMutex.withLock {
-                val chosen = chooseServer(requestedId, server, servers)
-                if (stopping.get()) return@withLock
-                if (chosen.id != server.id) {
-                    // Показать в интерфейсе тот сервер, к которому реально подключаемся.
-                    if (chosen.id != AppGraph.store.selectedId.value) {
-                        AppGraph.store.selectServer(chosen.id)
+                val candidates = candidateServers(requestedId, server, servers)
+                var lastError: String? = null
+                for ((index, candidate) in candidates.withIndex()) {
+                    if (stopping.get()) return@withLock
+                    if (index > 0) {
+                        updateForegroundNotification(
+                            "Переключение",
+                            "«${candidates[index - 1].name}» не пропускает трафик — пробуем «${candidate.name}»"
+                        )
                     }
-                    VpnStateHolder.connecting(chosen)
+                    // Показать в интерфейсе тот сервер, к которому реально подключаемся.
+                    if (candidate.id != AppGraph.store.selectedId.value) {
+                        AppGraph.store.selectServer(candidate.id)
+                    }
+                    VpnStateHolder.connecting(candidate)
+
+                    val failure = connectInternal(candidate)
+                    if (failure == null) {
+                        HealthRegistry.markGood(candidate.id)
+                        return@withLock
+                    }
+                    if (failure is CancelledException) return@withLock
+
+                    HealthRegistry.markBad(candidate.id)
+                    lastError = friendlyError(failure)
                 }
-                connectInternal(chosen)
+
+                val message = lastError ?: "Не удалось подключиться"
+                closeNative()
+                trafficJob?.cancel()
+                VpnStateHolder.error(message, candidates.lastOrNull() ?: server)
+                updateForegroundNotification("Ошибка подключения", message)
+                delay(300)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
         }
         return START_STICKY
@@ -152,29 +177,40 @@ class AegisVpnService :
     }
 
     /**
-     * При настройке «Лучший сервер по пингу» проверяем все серверы параллельно
-     * и подключаемся к самому быстрому. Явно выбранный сервер (тап в списке)
-     * имеет приоритет и не переопределяется.
+     * Серверы для перебора при подключении.
+     *
+     * Пинг по TCP — только порядок перебора: мёртвый REALITY-эндпоинт принимает
+     * TCP и выглядит самым быстрым, но не пропускает ни байта. Поэтому сначала
+     * идут серверы, ещё не помеченные как нерабочие, а работоспособность
+     * проверяется после фактического подключения (см. [awaitTunnel]).
      */
-    private suspend fun chooseServer(
+    private suspend fun candidateServers(
         requestedId: String?,
         fallback: ServerProfile,
         servers: List<ServerProfile>
-    ): ServerProfile {
-        if (requestedId != null) return fallback
+    ): List<ServerProfile> {
+        if (requestedId != null || servers.size < 2) return listOf(fallback)
         val autoBest = runCatching {
             AppGraph.store.settings.value.autoBestServer
         }.getOrDefault(true)
-        if (!autoBest || servers.size < 2) return fallback
+        if (!autoBest) return listOf(fallback)
 
-        updateForegroundNotification("Выбор сервера", "Ищем самый быстрый сервер…")
-        return ServerSelector.pickBest(servers) ?: fallback
+        updateForegroundNotification("Выбор сервера", "Проверяем доступные серверы…")
+        val ranked = ServerSelector.rankByPing(servers)
+        if (ranked.isEmpty()) return listOf(fallback)
+        val healthy = ranked.filterNot { HealthRegistry.isBad(it.id) }
+        val order = (healthy + ranked.filter { HealthRegistry.isBad(it.id) })
+            .distinctBy { it.id }
+        return order.take(MAX_CONNECT_ATTEMPTS)
     }
 
-    private suspend fun connectInternal(server: ServerProfile) {
-        var failure: Throwable? = null
+    /**
+     * Поднимает туннель и проверяет, что через него реально проходит трафик.
+     * Возвращает null при успехе или причину ошибки.
+     */
+    private suspend fun connectInternal(server: ServerProfile): Throwable? {
         try {
-            if (stopping.get()) return
+            if (stopping.get()) return CancelledException()
             ensureLibboxSetup()
             if (prepare(this) != null) {
                 error("Разрешите VPN-подключение в системном диалоге")
@@ -196,26 +232,58 @@ class AegisVpnService :
             }
             serverHandle.startOrReloadService(config, overrideOptions)
 
+            if (!awaitTunnel()) {
+                error("Сервер не пропускает трафик: туннель поднят, но данные не идут")
+            }
+
             trafficJob?.cancel()
             VpnStateHolder.connected(server)
             startTrafficTicker(server)
             updateForegroundNotification("Защищено", server.name)
             Log.i(TAG, "Connected to ${server.name} (${server.endpointLabel})")
+            return null
         } catch (throwable: Throwable) {
-            failure = throwable
             Log.e(TAG, "Connection failed", throwable)
-        }
-
-        if (failure != null) {
-            val message = friendlyError(failure)
             closeNative()
             trafficJob?.cancel()
-            VpnStateHolder.error(message, server)
-            updateForegroundNotification("Ошибка подключения", message)
-            delay(300)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            return throwable
         }
+    }
+
+    /**
+     * Проверка «сквозного» трафика через локальный mixed-инбаунд sing-box.
+     *
+     * TCP-порт мёртвого REALITY-сервера открыт, поэтому ping/connect ничего не
+     * доказывает. Настоящий HTTP-запрос через туннель — доказывает: любой ответ
+     * 2xx/3xx означает, что пакеты дошли до сайта и вернулись.
+     */
+    private fun awaitTunnel(
+        proxyPort: Int = HEALTH_PROXY_PORT,
+        budgetMs: Long = HEALTH_TIMEOUT_MS
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + budgetMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                java.net.Socket().use { socket ->
+                    socket.connect(java.net.InetSocketAddress("127.0.0.1", proxyPort), 500)
+                    socket.soTimeout = 3500
+                    val request = "GET http://cp.cloudflare.com/generate_204 HTTP/1.1\r\n" +
+                        "Host: cp.cloudflare.com\r\nUser-Agent: AegisVPN\r\nConnection: close\r\n\r\n"
+                    socket.getOutputStream().apply {
+                        write(request.toByteArray())
+                        flush()
+                    }
+                    val status = socket.getInputStream().bufferedReader().readLine().orEmpty()
+                    if (status.startsWith("HTTP/1.1 2") || status.startsWith("HTTP/1.1 3")) {
+                        return true
+                    }
+                }
+            } catch (_: Throwable) {
+                // туннель ещё не готов или сервер не отвечает — ждём до дедлайна
+            }
+            Thread.sleep(300)
+        }
+        return false
     }
 
     private fun startTrafficTicker(server: ServerProfile) {
@@ -750,6 +818,30 @@ class AegisVpnService :
         const val TAG = "AegisVpnService"
         const val CHANNEL_ID = "vpn_connection"
         const val NOTIFICATION_ID = 101
+        const val HEALTH_PROXY_PORT = 2080
+        const val HEALTH_TIMEOUT_MS = 9000L
+        const val MAX_CONNECT_ATTEMPTS = 3
+    }
+}
+
+private class CancelledException : Exception("cancelled")
+
+/**
+ * Эндпоинты, не прошедшие сквозную проверку, не выбираются повторно 10 минут:
+ * TCP-пинг у них отличный, поэтому иначе автовыбор снова и снова брал бы их.
+ */
+object HealthRegistry {
+    private const val BAD_FOR_MS = 10 * 60 * 1000L
+    private val badUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun isBad(id: String): Boolean = (badUntil[id] ?: 0L) > System.currentTimeMillis()
+
+    fun markBad(id: String) {
+        badUntil[id] = System.currentTimeMillis() + BAD_FOR_MS
+    }
+
+    fun markGood(id: String) {
+        badUntil.remove(id)
     }
 }
 
