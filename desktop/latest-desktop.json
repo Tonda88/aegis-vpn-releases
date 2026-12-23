@@ -1,7 +1,7 @@
 {
-    "version":  "1.1.9",
-    "versionCode":  11,
-    "notes":  "Desktop 1.1.9: новая иконка в стиле Android — тёмное стекло с мятным контуром щита и галочкой (приложение, трей, ярлыки). Исправлен тёмный заголовок окна: цвета DWM переведены в правильный COLORREF (BGR), поэтому светлой полосы сверху больше нет. Плюс всё из 1.1.8: свёрнутое окно уходит в трей без записи в панели задач.\n\nВерсия: 1.1.9 (versionCode 11).",
-    "url":  "https://github.com/Tonda88/aegis-vpn-releases/releases/download/desktop-v1.1.9/AegisVPN-Desktop-1.1.9-windows-x64.zip",
-    "sha256":  "fe42e58f0f4c45d569b5ff281c1e57aba77f91ed9102a87f8f41c77c7349be63"
+  "version": "1.1.10",
+  "versionCode": 12,
+  "notes": "При повторной вставке ссылки обновляется список серверов подписки. Новые серверы добавляются, устаревшие удаляются. Выбранный сервер сохраняется, пока он есть в подписке.",
+  "url": "https://github.com/Tonda88/aegis-vpn-releases/releases/download/desktop-v1.1.10/AegisVPN-Desktop-1.1.10-windows-x64.zip",
+  "sha256": "bc9fea8f4f11dd19eb3f8bfeb6aeb7ffcffe3029e401d3c0ccae075b7925e7ef"
 }
