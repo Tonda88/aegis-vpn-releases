@@ -737,15 +737,15 @@ fun App(store: Store, engine: VpnEngine, onHideToTray: () -> Unit, onExit: () ->
                     if (raw.isBlank()) return@TextButton
                     busy = true
                     scope.launch {
-                        val resultMsg = withContext(Dispatchers.IO) {
-                            runCatching {
-                                if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
-                                    val keys = store.fetchSubscription(raw)
-                                    if (keys.isEmpty()) "В подписке нет подходящих серверов"
-                                    else { val (a, s) = store.importKeys(keys); "Добавлено: $a, пропущено: $s" }
-                                } else { store.addRaw(raw).getOrThrow(); "Сервер добавлен" }
-                            }.getOrElse { it.message ?: "Ошибка" }
-                        }
+                        val resultMsg = runCatching {
+                            if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                                val keys = withContext(Dispatchers.IO) { store.fetchSubscription(raw) }
+                                store.refreshSubscription(raw, keys)
+                            } else {
+                                store.addRaw(raw).getOrThrow()
+                                "Сервер добавлен"
+                            }
+                        }.getOrElse { it.message ?: "Ошибка" }
                         busy = false; msg = resultMsg; input = ""; showAdd = false; refresh()
                     }
                 }, enabled = !busy) { Text("Добавить", color = C.accentSoft) }

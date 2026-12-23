@@ -1,6 +1,7 @@
 package com.aegis.vpn.data
 
 import android.content.Context
+import com.aegis.vpn.config.Subscription
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
@@ -81,6 +82,21 @@ class SettingsStore(context: Context) {
         }
         persistServers(updated)
         return AddServerResult.Added
+    }
+
+    fun refreshSubscription(url: String, keys: List<String>): String {
+        val result = Subscription.refresh(url, keys, _servers.value)
+        if (result.servers != _servers.value) {
+            val selection = _selectedId.value?.takeIf { id -> result.servers.any { it.id == id } }
+                ?: result.servers.firstOrNull()?.id
+            prefs.edit()
+                .putString(KEY_SERVERS, gson.toJson(result.servers))
+                .putString(KEY_SELECTED, selection)
+                .apply()
+            _selectedId.value = selection
+            _servers.value = result.servers
+        }
+        return result.message()
     }
 
     fun deleteServer(id: String) {

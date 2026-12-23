@@ -20,7 +20,8 @@ data class ServerProfile(
     val host: String,
     val port: Int,
     val raw: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val subscriptionIds: Set<String>? = null
 ) {
     val endpointLabel: String
         get() = if (port > 0) "$host:$port" else host

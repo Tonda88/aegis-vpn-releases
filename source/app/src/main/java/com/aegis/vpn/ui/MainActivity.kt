@@ -242,29 +242,24 @@ private fun AegisApp(
         }
     }
 
+    val pendingSubscriptions = remember { mutableSetOf<String>() }
     val importInput: (String) -> Unit = { rawInput ->
         val raw = rawInput.trim().removePrefix("\uFEFF")
         when {
             raw.startsWith("http://", ignoreCase = true) ||
                 raw.startsWith("https://", ignoreCase = true) -> {
-                scope.launch {
+                if (pendingSubscriptions.add(raw)) scope.launch {
                     notify("Загрузка подписки…")
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching { Subscription.fetch(raw, store.subscriptionHwid) }
-                    }
-                    result.fold(
-                        onSuccess = { body ->
-                            val keys = Subscription.decode(body)
-                            if (keys.isEmpty()) {
-                                notify("В подписке нет подходящих серверов")
-                            } else {
-                                importKeys(keys)
-                            }
-                        },
-                        onFailure = { error ->
-                            notify("Не удалось загрузить подписку: ${error.message?.take(140) ?: "ошибка сети"}")
+                    runCatching {
+                        val keys = withContext(Dispatchers.IO) {
+                            Subscription.decode(Subscription.fetch(raw, store.subscriptionHwid))
                         }
-                    )
+                        store.refreshSubscription(raw, keys)
+                    }.also { pendingSubscriptions.remove(raw) }
+                        .onSuccess { message -> notify(message) }
+                        .onFailure { error ->
+                            notify("Не удалось обновить подписку: ${error.message?.take(140) ?: "ошибка сети"}")
+                        }
                 }
             }
 

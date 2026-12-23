@@ -23,6 +23,30 @@ class ConfigGenerationTest {
     }
 
     @Test
+    fun subscriptionRefreshTracksOwnershipAndKeepsExistingProfiles() {
+        val firstUrl = "https://example.com/first"
+        val secondUrl = "https://example.com/second"
+        val prefix = "vless://11111111-2222-3333-4444-555555555555@"
+        val shared = prefix + "shared.example.com:443#Shared"
+        val obsolete = prefix + "obsolete.example.com:443#Obsolete"
+        val replacement = prefix + "new.example.com:443#New"
+        val manual = Subscription.refresh(firstUrl, listOf(replacement), emptyList())
+            .servers.single().copy(subscriptionIds = null)
+        val first = Subscription.refresh(firstUrl, listOf(shared, obsolete), listOf(manual))
+        val sharedId = first.servers.first { it.raw == shared }.id
+        val second = Subscription.refresh(secondUrl, listOf(shared), first.servers)
+        val updated = Subscription.refresh(firstUrl, listOf(replacement, replacement), second.servers)
+
+        assertEquals(1, updated.removed)
+        assertEquals(0, updated.added)
+        assertEquals(listOf(manual.id, sharedId), updated.servers.map { it.id })
+        assertEquals(1, updated.servers.last().subscriptionIds?.size)
+        assertTrue(runCatching {
+            Subscription.refresh(firstUrl, listOf("invalid"), updated.servers)
+        }.isFailure)
+    }
+
+    @Test
     fun vlessWebSocketTls() {
         val raw = "vless://11111111-2222-3333-4444-555555555555@example.com:443" +
             "?type=ws&security=tls&sni=example.com&path=%2Fws&host=example.com&fp=chrome" +

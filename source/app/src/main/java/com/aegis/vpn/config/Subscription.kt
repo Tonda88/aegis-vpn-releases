@@ -1,5 +1,7 @@
 package com.aegis.vpn.config
 
+import com.aegis.vpn.data.ServerProfile
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -53,6 +55,52 @@ object Subscription {
         } finally {
             connection.disconnect()
         }
+    }
+
+    data class Refresh(
+        val servers: List<ServerProfile>,
+        val added: Int,
+        val removed: Int
+    ) {
+        fun message(): String =
+            "Подписка обновлена. Добавлено: $added, удалено: $removed"
+    }
+
+    fun refresh(url: String, keys: List<String>, current: List<ServerProfile>): Refresh {
+        val subscriptionId = MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val profiles = keys.distinct().mapNotNull { raw ->
+            ConfigParser.parse(raw).getOrNull()?.let { parsed ->
+                ServerProfile(
+                    name = parsed.name,
+                    protocol = parsed.protocol,
+                    host = parsed.host,
+                    port = parsed.port,
+                    raw = raw,
+                    subscriptionIds = setOf(subscriptionId)
+                )
+            }
+        }
+        require(profiles.isNotEmpty()) { "В подписке нет подходящих серверов" }
+
+        val incoming = profiles.associateBy { it.raw }
+        val existing = current.mapTo(mutableSetOf()) { it.raw.trim() }
+        val retained = current.mapNotNull { server ->
+            val subscriptions = server.subscriptionIds.orEmpty()
+            when {
+                subscriptions.isEmpty() -> server
+                server.raw.trim() in incoming -> {
+                    if (subscriptionId in subscriptions) server
+                    else server.copy(subscriptionIds = subscriptions + subscriptionId)
+                }
+                subscriptionId !in subscriptions -> server
+                subscriptions.size == 1 -> null
+                else -> server.copy(subscriptionIds = subscriptions - subscriptionId)
+            }
+        }
+        val added = profiles.filter { it.raw !in existing }
+        return Refresh(retained + added, added.size, current.size - retained.size)
     }
 
     /**

@@ -6,8 +6,9 @@ import com.aegis.vpn.config.Subscription
 import com.aegis.vpn.data.ServerProfile
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
-import com.google.gson.reflect.TypeToken
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 class Store {
@@ -88,19 +89,26 @@ class Store {
         profile
     }
 
-    fun importKeys(raws: List<String>): Pair<Int, Int> {
-        var added = 0; var skipped = 0
-        raws.forEach { raw ->
-            val r = addRaw(raw)
-            if (r.isSuccess) added++ else skipped++
-        }
-        return added to skipped
-    }
+    fun fetchSubscription(url: String): List<String> =
+        Subscription.decode(Subscription.fetch(url, state.hwid))
 
-    fun fetchSubscription(url: String): List<String> {
-        val body = Subscription.fetch(url, state.hwid)
-        save()
-        return Subscription.decode(body)
+    fun refreshSubscription(url: String, keys: List<String>): String {
+        val result = Subscription.refresh(url, keys, state.servers)
+        if (result.servers != state.servers) {
+            val selection = state.selectedId?.takeIf { id -> result.servers.any { it.id == id } }
+                ?: result.servers.firstOrNull()?.id
+            val updated = state.copy(servers = result.servers.toMutableList(), selectedId = selection)
+            Files.createDirectories(dir.toPath())
+            val temporary = Files.createTempFile(dir.toPath(), "profiles-", ".tmp")
+            try {
+                temporary.toFile().writeText(gson.toJson(updated))
+                Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temporary)
+            }
+            state = updated
+        }
+        return result.message()
     }
 
     fun select(id: String) { state.selectedId = id; save() }
